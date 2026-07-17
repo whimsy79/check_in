@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>출석체크</title>
+<style>
+  :root{
+    --bg:#f5f6f8;
+    --panel:#ffffff;
+    --border:#e0e3e8;
+    --text:#222831;
+    --sub:#667085;
+    --accent:#2b6fd1;
+    --accent-dark:#1e54a3;
+    --good:#2ea36f;
+    --warn:#d99a2b;
+    --bad:#d1483f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:var(--bg);
+    color:var(--text);
+    font-family:"Segoe UI","Malgun Gothic",sans-serif;
+    display:flex;
+    justify-content:center;
+    padding:24px 14px 60px;
+  }
+  .wrap{ width:100%; max-width:520px; }
+  h1{ font-size:1.5em; margin:2px 0 4px; text-align:center; }
+  .today{ text-align:center; color:var(--sub); font-size:0.9em; margin-bottom:18px; }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:18px 20px;
+    margin-bottom:16px;
+    box-shadow:0 2px 6px rgba(0,0,0,0.03);
+  }
+
+  .config-warning{
+    background:#fff4e5;
+    border:1px solid #f0c988;
+    color:#7a5010;
+    border-radius:10px;
+    padding:14px 16px;
+    font-size:0.85em;
+    line-height:1.6;
+    margin-bottom:16px;
+  }
+  .config-warning b{ color:#a05a00; }
+
+  .checkin-row{
+    display:flex;
+    gap:8px;
+  }
+  input[type=text]{
+    flex:1;
+    padding:12px 14px;
+    font-size:1em;
+    border:1px solid #cfd4dc;
+    border-radius:10px;
+  }
+  button{
+    background:linear-gradient(180deg,var(--accent),var(--accent-dark));
+    color:#fff;
+    border:none;
+    border-radius:10px;
+    padding:12px 20px;
+    font-weight:700;
+    font-size:1em;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  button:disabled{ opacity:0.5; cursor:not-allowed; }
+  button.secondary{
+    background:#fff; color:var(--accent-dark); border:1px solid #b9c9e6; font-weight:600; font-size:0.85em; padding:8px 14px;
+  }
+
+  .status{
+    margin-top:12px;
+    padding:10px 14px;
+    border-radius:8px;
+    font-size:0.9em;
+    font-weight:600;
+    display:none;
+  }
+  .status.show{ display:block; }
+  .status.success{ background:#e7f7ee; color:var(--good); }
+  .status.warn{ background:#fff6e0; color:var(--warn); }
+  .status.error{ background:#fdecea; color:var(--bad); }
+
+  .section-title{
+    display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:10px;
+  }
+  .section-title h2{ font-size:1em; margin:0; }
+
+  .today-list{
+    display:flex; flex-wrap:wrap; gap:6px;
+  }
+  .today-chip{
+    background:#eef4ff; color:var(--accent-dark); border-radius:20px;
+    padding:5px 12px; font-size:0.85em; font-weight:600;
+  }
+  .empty-msg{ color:var(--sub); font-size:0.85em; }
+
+  table{ width:100%; border-collapse:collapse; font-size:0.9em; }
+  th, td{ text-align:left; padding:8px 6px; border-bottom:1px solid #eee; }
+  th{ color:var(--sub); font-weight:600; font-size:0.8em; }
+  td.count{ font-weight:700; color:var(--accent); }
+  tr.rank1 td.count{ color:#c99a00; }
+
+  details.setup{ font-size:0.82em; color:var(--sub); }
+  details.setup summary{ cursor:pointer; font-weight:600; color:var(--accent-dark); }
+  details.setup ol{ padding-left:18px; line-height:1.7; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>📋 출석체크</h1>
+  <div class="today" id="todayLabel"></div>
+
+  <div class="config-warning" id="configWarning" style="display:none;">
+    <b>⚠ 연동 설정이 필요합니다.</b><br>
+    이 페이지는 구글시트와 연결해서 여러 명이 함께 쓰는 출석부입니다. 아래 "설정 방법" 안내를 열어 구글 Apps Script를 배포한 뒤,
+    이 HTML 파일 맨 아래 스크립트에서 <code>SCRIPT_URL</code> 값에 발급받은 웹 앱 URL을 붙여넣어 주세요.
+  </div>
+
+  <div class="panel">
+    <div class="checkin-row">
+      <input type="text" id="nameInput" placeholder="이름을 입력하세요" maxlength="20">
+      <button id="checkinBtn">출석하기</button>
+    </div>
+    <div class="status" id="statusMsg"></div>
+  </div>
+
+  <div class="panel">
+    <div class="section-title">
+      <h2>오늘 출석자 (<span id="todayCount">0</span>명)</h2>
+      <button class="secondary" id="refreshBtn">새로고침</button>
+    </div>
+    <div class="today-list" id="todayList"><span class="empty-msg">아직 출석한 사람이 없습니다.</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="section-title"><h2>전체 출석 현황 (누적 횟수)</h2></div>
+    <table id="rankTable">
+      <thead><tr><th>이름</th><th>출석 횟수</th><th>최근 출석일</th></tr></thead>
+      <tbody id="rankBody"></tbody>
+    </table>
+    <div class="empty-msg" id="rankEmpty" style="display:none;">기록이 없습니다.</div>
+  </div>
+
+  <details class="setup">
+    <summary>설정 방법 (처음 한 번만)</summary>
+    <ol>
+      <li>새 구글 스프레드시트를 만듭니다.</li>
+      <li>메뉴에서 "확장 프로그램 → Apps Script"를 엽니다.</li>
+      <li>함께 받은 <code>구글시트_출석부_AppsScript.txt</code> 내용 전체를 복사해 붙여넣고 저장합니다.</li>
+      <li>"배포 → 새 배포 → 웹 앱"을 선택하고, 액세스 권한을 <b>"모든 사용자"</b>로 설정한 뒤 배포합니다.</li>
+      <li>발급된 웹 앱 URL을 복사해, 이 HTML 파일 하단 스크립트의 <code>SCRIPT_URL</code>에 붙여넣고 저장합니다.</li>
+      <li>이 HTML 파일을 사람들이 접속할 수 있는 곳(웹 호스팅 등)에 올리거나 파일로 공유합니다.</li>
+    </ol>
+  </details>
+</div>
+
+<script>
+(function(){
+  // ▼▼▼ 구글 Apps Script를 "웹 앱"으로 배포한 뒤 발급된 URL을 아래에 붙여넣으세요 ▼▼▼
+  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby6gIH_rdOKWfWIJas0_Gjay-TIo2RDY2-botlHPIQuuL71PZY8HPXvlV6mxG3KG-Myow/exec';
+  // ▲▲▲ 예: https://script.google.com/macros/s/AKfycb.../exec ▲▲▲
+
+  function isConfigured(){
+    return SCRIPT_URL && SCRIPT_URL.indexOf('https://script.google.com/') === 0;
+  }
+
+  function todayDateString(){
+    const d = new Date();
+    const pad = n => String(n).padStart(2,'0');
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+
+  function formatTodayLabel(){
+    const d = new Date();
+    const days = ['일','월','화','수','목','금','토'];
+    return d.getFullYear()+'년 '+(d.getMonth()+1)+'월 '+d.getDate()+'일 ('+days[d.getDay()]+')';
+  }
+
+  const nameInput = document.getElementById('nameInput');
+  const checkinBtn = document.getElementById('checkinBtn');
+  const statusMsg = document.getElementById('statusMsg');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const todayList = document.getElementById('todayList');
+  const todayCountEl = document.getElementById('todayCount');
+  const rankBody = document.getElementById('rankBody');
+  const rankEmpty = document.getElementById('rankEmpty');
+
+  document.getElementById('todayLabel').textContent = formatTodayLabel();
+
+  if(!isConfigured()){
+    document.getElementById('configWarning').style.display = 'block';
+  }
+
+  function showStatus(msg, type){
+    statusMsg.textContent = msg;
+    statusMsg.className = 'status show ' + type;
+  }
+  function clearStatus(){
+    statusMsg.className = 'status';
+  }
+
+  function setLoading(loading){
+    checkinBtn.disabled = loading;
+    checkinBtn.textContent = loading ? '처리 중...' : '출석하기';
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function renderRecords(records){
+    const todayStr = todayDateString();
+    const todayNames = records.filter(r => r.date === todayStr).map(r => r.name);
+
+    todayCountEl.textContent = todayNames.length;
+    if(todayNames.length === 0){
+      todayList.innerHTML = '<span class="empty-msg">아직 출석한 사람이 없습니다.</span>';
+    } else {
+      todayList.innerHTML = todayNames.map(n => '<span class="today-chip">'+escapeHtml(n)+'</span>').join('');
+    }
+
+    const counts = {};
+    const lastDate = {};
+    records.forEach(r => {
+      counts[r.name] = (counts[r.name]||0) + 1;
+      if(!lastDate[r.name] || r.date > lastDate[r.name]) lastDate[r.name] = r.date;
+    });
+    const sorted = Object.keys(counts)
+      .map(name => ({ name, count: counts[name], last: lastDate[name] }))
+      .sort((a,b) => b.count - a.count || a.name.localeCompare(b.name,'ko'));
+
+    if(sorted.length === 0){
+      rankEmpty.style.display = 'block';
+      rankBody.innerHTML = '';
+    } else {
+      rankEmpty.style.display = 'none';
+      rankBody.innerHTML = sorted.map((row, idx) =>
+        '<tr class="'+(idx===0?'rank1':'')+'"><td>'+escapeHtml(row.name)+'</td><td class="count">'+row.count+'회</td><td>'+row.last+'</td></tr>'
+      ).join('');
+    }
+  }
+
+  async function refreshList(){
+    if(!isConfigured()) return;
+    try{
+      const res = await fetch(SCRIPT_URL + '?action=list');
+      const data = await res.json();
+      if(data.ok) renderRecords(data.records);
+    }catch(err){
+      // silent fail on background refresh; check-in errors are shown separately
+    }
+  }
+
+  async function checkIn(){
+    clearStatus();
+    const name = nameInput.value.trim();
+    if(!name){ showStatus('이름을 입력해주세요.', 'error'); return; }
+    if(!isConfigured()){
+      showStatus('먼저 위쪽 안내대로 구글시트 연동(SCRIPT_URL 설정)을 완료해주세요.', 'error');
+      return;
+    }
+    setLoading(true);
+    try{
+      const res = await fetch(SCRIPT_URL + '?action=checkin&name=' + encodeURIComponent(name));
+      const data = await res.json();
+      if(data.ok){
+        showStatus(name+'님, 출석 완료되었습니다! ('+data.date+' '+data.time+')', 'success');
+        nameInput.value = '';
+      } else if(data.already){
+        showStatus(name+'님은 오늘 이미 출석하셨습니다.', 'warn');
+      } else {
+        showStatus('오류: '+(data.error||'알 수 없는 오류'), 'error');
+      }
+      await refreshList();
+    }catch(err){
+      showStatus('연결 오류: 인터넷 연결 또는 SCRIPT_URL 설정을 확인해주세요.', 'error');
+    }
+    setLoading(false);
+  }
+
+  checkinBtn.addEventListener('click', checkIn);
+  nameInput.addEventListener('keydown', e => { if(e.key==='Enter') checkIn(); });
+  refreshBtn.addEventListener('click', refreshList);
+
+  refreshList();
+  // 다른 사람이 출석하면 자동으로 목록에 반영되도록 30초마다 새로고침
+  setInterval(refreshList, 30000);
+})();
+</script>
+</body>
+</html>
